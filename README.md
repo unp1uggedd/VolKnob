@@ -1,93 +1,114 @@
-# VolKnob
+# VolKnob: control Spotify volume with your keyboard knob
 
-Маленькое приложение для Windows: **крутилка громкости на клавиатуре управляет только Spotify**.
-Громкость остальных программ и общая громкость системы не меняются.
+**VolKnob** is a tiny Windows tray app that makes the **volume knob (rotary encoder) on your keyboard control only Spotify**.
+Turn the knob to change Spotify's volume and press it to mute or unmute Spotify. Your system volume and other apps (games, Discord, browser) stay where they are.
 
-*English summary below.*
+[![build](https://github.com/unp1uggedd/VolKnob/actions/workflows/build.yml/badge.svg)](https://github.com/unp1uggedd/VolKnob/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/unp1uggedd/VolKnob)](https://github.com/unp1uggedd/VolKnob/releases/latest)
+![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
+![license](https://img.shields.io/github/license/unp1uggedd/VolKnob)
 
-## Как это работает
+**[⬇ Download VolKnob.exe](https://github.com/unp1uggedd/VolKnob/releases/latest)** (about 200 KB)
 
-1. VolKnob сидит в трее и перехватывает клавиши «громкость +/−».
-2. Через Raw Input он видит, **с какого устройства** пришло нажатие. Первое устройство,
-   на котором вы покрутите крутилку, запоминается как «крутилка» (по VID:PID).
-3. Повороты крутилки меняют громкость Spotify, нажатие на неё выключает и включает звук Spotify. Нажатия громкости с других устройств
-   (кнопки на наушниках, мультимедийные клавиши другой клавиатуры, программы)
-   передаются в Windows без изменений.
+## Features
 
-Есть два способа менять громкость Spotify:
+- **Knob → Spotify only.** Rotating the knob changes Spotify's volume, not the master volume.
+- **Press to mute.** Pressing the knob mutes or unmutes Spotify only.
+- **Moves the slider inside Spotify.** With Spotify Premium it uses the official Spotify Web API, so the
+  volume slider in the Spotify app itself moves.
+- **Works without Premium too.** It falls back to Spotify's slider in the Windows volume mixer, which
+  needs no account or internet.
+- **Detects your keyboard automatically.** It works out which device the knob is on and leaves volume
+  keys from other devices (headset buttons, a second keyboard, media keys) working as usual.
+- **Lightweight.** About 0% CPU when idle, around 11 MB of private memory, and no polling. It only wakes up when you
+  touch the knob.
+- Tray menu with knob device selection, volume step (1–10%), pause, and start with Windows.
 
-| Режим | Что двигается | Что нужно |
+Works with any keyboard or macro pad whose knob sends the standard Volume Up / Volume Down / Mute keys,
+for example **AULA F75**, Keychron (Q/V/K Pro series), GMMK, Akko, Epomaker, Royal Kludge, Womier, Logitech G915 /
+G815 volume rollers, and custom QMK / VIA / VIAL keyboards with an encoder.
+
+## How it works
+
+1. A low-level keyboard hook catches Volume Up / Volume Down / Mute before Windows acts on them.
+2. Raw Input reports **which device** sent the key. The first device you turn the knob on is
+   remembered as "the knob" (by its USB VID:PID).
+3. Input from the knob goes to Spotify. Input from any other device is passed through to Windows
+   unchanged.
+
+| Mode | What changes | Requirements |
 |---|---|---|
-| **Внутри Spotify** (Web API) | ползунок громкости в самом приложении Spotify | Spotify Premium + свой Client ID (см. ниже) |
-| **Микшер Windows** | ползунок Spotify в микшере громкости Windows | ничего, работает сразу |
+| **Inside Spotify** (Web API) | the volume slider in the Spotify app | Spotify Premium + your own Client ID (see below) |
+| **Windows mixer** | Spotify's slider in the Windows volume mixer | nothing, works out of the box |
 
-В режиме «Внутри Spotify» VolKnob сам переходит на микшер, если API сейчас недоступен:
-нет интернета, нет Premium или ничего не играет.
+In "Inside Spotify" mode VolKnob automatically falls back to the Windows mixer when the API is unavailable,
+for example offline, without Premium, or when nothing is playing.
 
-## Установка
+## Installation
 
-1. Нужен [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)
-   (если его нет, Windows сама предложит скачать при первом запуске).
-2. Скачайте `VolKnob.exe` со страницы [Releases](../../releases) и запустите.
-3. Покрутите крутилку: появится уведомление «Крутилка найдена».
-4. По желанию отметьте в меню трея пункт «Запускать вместе с Windows».
+1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) if you don't have it.
+   Windows will offer to download it on first launch.
+2. Download `VolKnob.exe` from [Releases](https://github.com/unp1uggedd/VolKnob/releases/latest) and run it.
+3. Turn the knob. You will get a "Knob found" notification.
+4. Optional: enable **Start with Windows** in the tray menu.
 
-> Если крутилка на вашей клавиатуре переключается между режимами (например, подсветка/громкость),
-> переведите её в режим громкости. На AULA F75 для этого нужно зажать крутилку на ~5 секунд.
+> If your knob switches between modes (e.g. backlight / volume), put it in volume mode first.
+> On the AULA F75, hold the knob pressed for about 5 seconds.
 
-## Подключение Spotify (режим «Внутри Spotify»)
+## Connecting Spotify (move the in-app slider)
 
-Spotify не даёт программам менять громкость без ключа разработчика, поэтому каждый
-пользователь создаёт своё бесплатное приложение (2 минуты):
+The Spotify Web API needs a developer Client ID, so every user creates their own free app (about 2 minutes):
 
-1. Откройте <https://developer.spotify.com/dashboard> и нажмите **Create app**.
-2. Название и описание могут быть любыми. В поле **Redirect URIs** добавьте
-   `http://127.0.0.1:47823/callback`, отметьте **Web API** и сохраните.
-3. Скопируйте **Client ID**.
-4. В меню VolKnob в трее выберите **Подключить Spotify…**, вставьте Client ID и войдите в Spotify в браузере.
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and click **Create app**.
+2. Use any name and description. Add the Redirect URI `http://127.0.0.1:47823/callback`,
+   tick **Web API** and save.
+3. Copy the **Client ID**.
+4. In the VolKnob tray menu choose **Connect Spotify…**, paste the Client ID and log in to Spotify in your browser.
 
-Токен хранится в `%APPDATA%\VolKnob\settings.json`, зашифрованный средствами Windows (DPAPI)
-для вашей учётной записи. Client secret не нужен (используется PKCE).
+VolKnob uses OAuth with PKCE, so no client secret is needed. The refresh token is stored in
+`%APPDATA%\VolKnob\settings.json`, encrypted with Windows DPAPI for your user account.
 
-## Меню в трее
+## Notes and limitations
 
-- **Устройство с крутилкой**: выбрать другое устройство или определить заново.
-- **Режим**: «Внутри Spotify» или «Всегда микшер Windows».
-- **Шаг громкости**: 1–10% за щелчок.
-- **Пауза**: временно вернуть крутилке обычное поведение.
-- **Запускать вместе с Windows**.
+- The knob is identified by the device that sends the volume keys. Windows cannot tell the knob apart from
+  dedicated volume keys on the same keyboard, so those also control Spotify.
+- In Web API mode there is a small delay (about 0.1–0.3 s) because requests go through Spotify's servers.
+  Fast spins are merged into fewer requests.
+- The Web API has no mute command. Muting sets the volume to 0 and the next press restores the previous level.
+- While VolKnob runs, the knob no longer changes the system volume. Use the speaker icon in the taskbar or **Pause**
+  in the tray menu.
+- Some strict anti-cheat systems may complain about any app that uses a keyboard hook. If a game refuses to start,
+  exit VolKnob for that session.
+- Logs: `%APPDATA%\VolKnob\log.txt`.
 
-## Ограничения
+## Build from source
 
-- Устройство с крутилкой определяется по тому, откуда пришло нажатие громкости. Отличить
-  крутилку от обычных клавиш громкости на той же клавиатуре нельзя: Windows видит их одинаково.
-- Нажатие на крутилку выключает и включает звук только у Spotify. В режиме Web API громкость
-  уходит в 0, а при повторном нажатии возвращается прежняя (у API нет отдельного mute). В режиме
-  микшера Spotify выключается в микшере Windows.
-- В режиме Web API громкость меняется с небольшой задержкой (~0,1–0,3 с), потому что
-  запрос идёт через серверы Spotify.
-- Пока VolKnob работает, на устройстве-крутилке не меняется общая громкость системы.
-  Чтобы её поменять, используйте значок динамика в трее или **Паузу**.
-
-## Сборка из исходников
+Requires the .NET 8 SDK.
 
 ```powershell
-dotnet publish src/VolKnob -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true
+dotnet publish src/VolKnob -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
 ```
+
+## FAQ
+
+**How do I make my keyboard volume knob control only Spotify?**
+Run VolKnob and turn the knob once. From then on the knob changes Spotify's volume only.
+
+**Can I change Spotify volume without focusing the Spotify window?**
+Yes. VolKnob works in the background, including in fullscreen games.
+
+**Does it work with Spotify Free?**
+Yes, through the Windows volume mixer. Moving the slider inside the Spotify app requires Premium, because that is
+a Spotify Web API restriction.
+
+**Does it work with Discord, YouTube or other apps?**
+Not yet. It is built for Spotify.
 
 ---
 
-## English
-
-VolKnob is a tiny Windows tray app that makes your keyboard's volume knob control **only Spotify**.
-It hooks Volume Up/Down, uses Raw Input to see which device sent the key, and forwards keys from
-every other device to Windows unchanged. Spotify's volume is changed through the Spotify Web API
-(moves the in-app slider; needs Premium and your own Client ID from the Spotify developer dashboard,
-redirect URI `http://127.0.0.1:47823/callback`) or through the Windows volume mixer (works for everyone).
-Requires the .NET 8 Desktop Runtime.
-
-VolKnob is not affiliated with or endorsed by Spotify.
+VolKnob is an independent project and is not affiliated with, endorsed by, or sponsored by Spotify AB.
+"Spotify" is a trademark of Spotify AB.
 
 ## License
 
-MIT
+[MIT](LICENSE)
