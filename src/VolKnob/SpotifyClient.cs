@@ -235,7 +235,7 @@ internal sealed class SpotifyClient
         try
         {
             if (!force && _accessToken != null && DateTime.UtcNow < _accessExpiresUtc) return _accessToken;
-            string refresh = _settings.RefreshToken ?? throw new InvalidOperationException("Spotify не подключён");
+            string refresh = _settings.RefreshToken ?? throw new InvalidOperationException(L.T("Spotify is not connected", "Spotify не подключён"));
             var json = await PostTokenAsync(new Dictionary<string, string>
             {
                 ["grant_type"] = "refresh_token",
@@ -284,14 +284,14 @@ internal sealed class SpotifyClient
     /// <summary>Opens the browser for Spotify login and waits for the redirect back to 127.0.0.1.</summary>
     public async Task<(string Name, bool Premium)> ConnectAsync()
     {
-        string clientId = _settings.ClientId?.Trim() ?? throw new InvalidOperationException("Не указан Client ID");
+        string clientId = _settings.ClientId?.Trim() ?? throw new InvalidOperationException(L.T("Client ID is not set", "Не указан Client ID"));
         string verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         string challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         string state = Base64Url(RandomNumberGenerator.GetBytes(16));
 
         var listener = new TcpListener(IPAddress.Loopback, Port);
         try { listener.Start(); }
-        catch (SocketException) { throw new InvalidOperationException($"Порт {Port} занят другой программой."); }
+        catch (SocketException) { throw new InvalidOperationException(L.T($"Port {Port} is used by another program.", $"Порт {Port} занят другой программой.")); }
 
         try
         {
@@ -312,7 +312,7 @@ internal sealed class SpotifyClient
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             string code;
             try { code = await WaitForCodeAsync(listener, state, timeout.Token); }
-            catch (OperationCanceledException) { throw new InvalidOperationException("Не дождался входа в Spotify (5 минут)."); }
+            catch (OperationCanceledException) { throw new InvalidOperationException(L.T("Spotify login timed out (5 minutes).", "Не дождался входа в Spotify (5 минут).")); }
 
             var json = await PostTokenAsync(new Dictionary<string, string>
             {
@@ -364,16 +364,17 @@ internal sealed class SpotifyClient
             var q = HttpUtility.ParseQueryString(new Uri("http://127.0.0.1" + parts[1]).Query);
             if (q["error"] is string error)
             {
-                await RespondAsync(stream, 200, Page("Spotify не выдал доступ: " + WebUtility.HtmlEncode(error)));
+                await RespondAsync(stream, 200, Page(L.T("Spotify did not grant access: ", "Spotify не выдал доступ: ") + WebUtility.HtmlEncode(error)));
                 throw new InvalidOperationException("Spotify: " + error);
             }
             if (q["state"] != state || q["code"] is not string code)
             {
-                await RespondAsync(stream, 400, Page("Неверный ответ. Попробуйте подключиться ещё раз."));
+                await RespondAsync(stream, 400, Page(L.T("Invalid response. Please try connecting again.", "Неверный ответ. Попробуйте подключиться ещё раз.")));
                 continue;
             }
 
-            await RespondAsync(stream, 200, Page("Готово! VolKnob подключён к Spotify. Эту вкладку можно закрыть."));
+            await RespondAsync(stream, 200, Page(L.T("Done! VolKnob is connected to Spotify. You can close this tab.",
+                "Готово! VolKnob подключён к Spotify. Эту вкладку можно закрыть.")));
             return code;
         }
     }

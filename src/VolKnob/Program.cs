@@ -8,7 +8,8 @@ internal static class Program
         using var mutex = new Mutex(true, @"Local\VolKnob.SingleInstance", out bool created);
         if (!created)
         {
-            MessageBox.Show("VolKnob уже запущен — его значок в трее.", "VolKnob",
+            MessageBox.Show(L.T("VolKnob is already running — look for its icon in the system tray.",
+                    "VolKnob уже запущен — его значок в трее."), "VolKnob",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }

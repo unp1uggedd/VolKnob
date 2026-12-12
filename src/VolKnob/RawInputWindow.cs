@@ -180,7 +180,9 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
         if (name.Length == 0)
         {
             var m = VidPidRegex().Match(path);
-            name = m.Success ? $"Устройство {MakeKey(path)}" : "Неизвестное устройство";
+            name = m.Success
+                ? L.T($"Device {MakeKey(path)}", $"Устройство {MakeKey(path)}")
+                : L.T("Unknown device", "Неизвестное устройство");
         }
         return name;
     }

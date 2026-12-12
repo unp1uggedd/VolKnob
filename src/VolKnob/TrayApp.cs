@@ -49,7 +49,8 @@ internal sealed class TrayApp : ApplicationContext
 
         _icon = new NotifyIcon { Icon = CreateIcon(), ContextMenuStrip = _menu, Visible = true };
         UpdateTooltip();
-        Log.Write("Started. Knob: " + (_settings.KnobName ?? "not learned yet"));
+        Log.Write($"Started v{Application.ProductVersion}. UI: {(L.IsRussian ? "ru" : "en")} " +
+            $"({System.Globalization.CultureInfo.CurrentUICulture.Name}). Knob: {_settings.KnobName ?? "not learned yet"}");
 
         _icon.BalloonTipClicked += (_, _) =>
         {
@@ -59,11 +60,13 @@ internal sealed class TrayApp : ApplicationContext
         _icon.DoubleClick += (_, _) => { if (!_spotify.IsConnected) ConnectSpotify(); };
 
         if (_settings.KnobKey == null)
-            _icon.ShowBalloonTip(5000, "VolKnob запущен",
-                "Покрутите крутилку громкости на клавиатуре — я её запомню и буду менять громкость Spotify.",
+            _icon.ShowBalloonTip(5000, L.T("VolKnob is running", "VolKnob запущен"),
+                L.T("Turn the volume knob on your keyboard — I'll remember it and use it for Spotify's volume.",
+                    "Покрутите крутилку громкости на клавиатуре — я её запомню и буду менять громкость Spotify."),
                 ToolTipIcon.Info);
         else if (!_spotify.IsConnected && _settings.Mode == Settings.ModeAuto)
-            ShowConnectHint("Сейчас крутилка меняет громкость Spotify в микшере Windows.");
+            ShowConnectHint(L.T("The knob currently changes Spotify's volume in the Windows mixer.",
+                "Сейчас крутилка меняет громкость Spotify в микшере Windows."));
     }
 
     private bool _connectHintShown;
@@ -71,8 +74,9 @@ internal sealed class TrayApp : ApplicationContext
     private void ShowConnectHint(string prefix)
     {
         _connectHintShown = true;
-        _icon.ShowBalloonTip(8000, "Подключите Spotify",
-            prefix + " Нажмите сюда, чтобы крутилка двигала ползунок громкости внутри Spotify (нужен Premium).",
+        _icon.ShowBalloonTip(8000, L.T("Connect Spotify", "Подключите Spotify"),
+            prefix + L.T(" Click here to make the knob move the volume slider inside Spotify (Premium required).",
+                " Нажмите сюда, чтобы крутилка двигала ползунок громкости внутри Spotify (нужен Premium)."),
             ToolTipIcon.Info);
     }
 
@@ -107,9 +111,11 @@ internal sealed class TrayApp : ApplicationContext
             Log.Write($"Knob learned: {device.Name} [{device.Key}]");
             UpdateTooltip();
             if (_spotify.IsConnected)
-                _icon.ShowBalloonTip(3000, "VolKnob", $"Крутилка найдена: {device.Name}", ToolTipIcon.Info);
+                _icon.ShowBalloonTip(3000, "VolKnob",
+                    L.T($"Knob found: {device.Name}", $"Крутилка найдена: {device.Name}"), ToolTipIcon.Info);
             else
-                ShowConnectHint($"Крутилка найдена: {device.Name}. Пока меняю громкость Spotify в микшере Windows.");
+                ShowConnectHint(L.T($"Knob found: {device.Name}. For now I change Spotify's volume in the Windows mixer.",
+                    $"Крутилка найдена: {device.Name}. Пока меняю громкость Spotify в микшере Windows."));
         }
         if (device.Key != _settings.KnobKey) return; // not the knob: its key gets re-sent by FlushPending
 
@@ -157,12 +163,12 @@ internal sealed class TrayApp : ApplicationContext
     {
         _menu.Items.Clear();
 
-        _menu.Items.Add(new ToolStripMenuItem("Крутилка: " + (_settings.KnobName ?? "покрутите её, чтобы определить"))
-            { Enabled = false });
-        _menu.Items.Add(new ToolStripMenuItem("Громкость: " + RouteDescription()) { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem(L.T("Knob: ", "Крутилка: ") +
+            (_settings.KnobName ?? L.T("turn it to detect", "покрутите её, чтобы определить"))) { Enabled = false });
+        _menu.Items.Add(new ToolStripMenuItem(L.T("Volume: ", "Громкость: ") + RouteDescription()) { Enabled = false });
         _menu.Items.Add(new ToolStripSeparator());
 
-        var devices = new ToolStripMenuItem("Устройство с крутилкой");
+        var devices = new ToolStripMenuItem(L.T("Knob device", "Устройство с крутилкой"));
         foreach (var (key, name) in _seenDevices)
         {
             devices.DropDownItems.Add(Item($"{name}  ({key})", key == _settings.KnobKey, () =>
@@ -174,7 +180,7 @@ internal sealed class TrayApp : ApplicationContext
             }));
         }
         if (_seenDevices.Count > 0) devices.DropDownItems.Add(new ToolStripSeparator());
-        devices.DropDownItems.Add(Item("Определить заново (покрутите крутилку)", false, () =>
+        devices.DropDownItems.Add(Item(L.T("Detect again (turn the knob)", "Определить заново (покрутите крутилку)"), false, () =>
         {
             _settings.KnobKey = null;
             _settings.KnobName = null;
@@ -183,28 +189,29 @@ internal sealed class TrayApp : ApplicationContext
         }));
         _menu.Items.Add(devices);
 
-        var mode = new ToolStripMenuItem("Режим");
-        mode.DropDownItems.Add(Item("Внутри Spotify (Web API, нужен Premium), иначе микшер",
+        var mode = new ToolStripMenuItem(L.T("Mode", "Режим"));
+        mode.DropDownItems.Add(Item(L.T("Inside Spotify (Web API, Premium), otherwise mixer",
+                "Внутри Spotify (Web API, нужен Premium), иначе микшер"),
             _settings.Mode == Settings.ModeAuto, () => SetMode(Settings.ModeAuto)));
-        mode.DropDownItems.Add(Item("Всегда микшер Windows",
+        mode.DropDownItems.Add(Item(L.T("Always Windows mixer", "Всегда микшер Windows"),
             _settings.Mode == Settings.ModeMixer, () => SetMode(Settings.ModeMixer)));
         _menu.Items.Add(mode);
 
-        var step = new ToolStripMenuItem("Шаг громкости");
+        var step = new ToolStripMenuItem(L.T("Volume step", "Шаг громкости"));
         foreach (int s in new[] { 1, 2, 3, 4, 5, 10 })
             step.DropDownItems.Add(Item($"{s}%", _settings.StepPercent == s, () => { _settings.StepPercent = s; _settings.Save(); }));
         _menu.Items.Add(step);
 
         _menu.Items.Add(_spotify.IsConnected
-            ? Item("Отключить Spotify", false, () => { _spotify.Disconnect(); UpdateTooltip(); })
-            : Item("Подключить Spotify…", false, ConnectSpotify));
+            ? Item(L.T("Disconnect Spotify", "Отключить Spotify"), false, () => { _spotify.Disconnect(); UpdateTooltip(); })
+            : Item(L.T("Connect Spotify…", "Подключить Spotify…"), false, ConnectSpotify));
 
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(Item("Пауза", _paused, () => { _paused = !_paused; UpdateTooltip(); }));
-        _menu.Items.Add(Item("Запускать вместе с Windows", IsAutostart(), ToggleAutostart));
-        _menu.Items.Add(Item("Открыть папку настроек", false,
+        _menu.Items.Add(Item(L.T("Pause", "Пауза"), _paused, () => { _paused = !_paused; UpdateTooltip(); }));
+        _menu.Items.Add(Item(L.T("Start with Windows", "Запускать вместе с Windows"), IsAutostart(), ToggleAutostart));
+        _menu.Items.Add(Item(L.T("Open settings folder", "Открыть папку настроек"), false,
             () => Process.Start(new ProcessStartInfo(Settings.Folder) { UseShellExecute = true })));
-        _menu.Items.Add(Item("Выход", false, ExitApp));
+        _menu.Items.Add(Item(L.T("Exit", "Выход"), false, ExitApp));
     }
 
     private static ToolStripMenuItem Item(string text, bool isChecked, Action onClick)
@@ -216,10 +223,10 @@ internal sealed class TrayApp : ApplicationContext
 
     private string RouteDescription()
     {
-        if (_settings.Mode == Settings.ModeMixer) return "микшер Windows";
-        if (!_spotify.IsConnected) return "микшер Windows (Spotify не подключён)";
-        if (_spotify.PremiumRequired) return "микшер Windows (для Web API нужен Premium)";
-        return "внутри Spotify (Web API)";
+        if (_settings.Mode == Settings.ModeMixer) return L.T("Windows mixer", "микшер Windows");
+        if (!_spotify.IsConnected) return L.T("Windows mixer (Spotify not connected)", "микшер Windows (Spotify не подключён)");
+        if (_spotify.PremiumRequired) return L.T("Windows mixer (Web API needs Premium)", "микшер Windows (для Web API нужен Premium)");
+        return L.T("inside Spotify (Web API)", "внутри Spotify (Web API)");
     }
 
     private void SetMode(string mode)
@@ -232,8 +239,8 @@ internal sealed class TrayApp : ApplicationContext
     private void UpdateTooltip()
     {
         string text = _paused
-            ? "VolKnob — пауза"
-            : $"VolKnob: {_settings.KnobName ?? "крутилка не определена"} → Spotify";
+            ? L.T("VolKnob — paused", "VolKnob — пауза")
+            : $"VolKnob: {_settings.KnobName ?? L.T("knob not detected yet", "крутилка не определена")} → Spotify";
         _icon.Text = text.Length > 120 ? text[..120] : text;
     }
 
@@ -250,15 +257,17 @@ internal sealed class TrayApp : ApplicationContext
         {
             var (name, premium) = await _spotify.ConnectAsync();
             if (premium && _settings.Mode != Settings.ModeAuto) SetMode(Settings.ModeAuto);
-            _icon.ShowBalloonTip(4000, "Spotify подключён", premium
-                ? $"Аккаунт {name}. Крутилка теперь двигает ползунок громкости в Spotify."
-                : $"Аккаунт {name} без Premium — Spotify не даёт менять громкость через API, использую микшер Windows.",
+            _icon.ShowBalloonTip(4000, L.T("Spotify connected", "Spotify подключён"), premium
+                ? L.T($"Account {name}. The knob now moves Spotify's volume slider.",
+                    $"Аккаунт {name}. Крутилка теперь двигает ползунок громкости в Spotify.")
+                : L.T($"Account {name} has no Premium — Spotify doesn't allow volume control via the API, using the Windows mixer.",
+                    $"Аккаунт {name} без Premium — Spotify не даёт менять громкость через API, использую микшер Windows."),
                 ToolTipIcon.Info);
         }
         catch (Exception ex)
         {
             Log.Write("Connect failed: " + ex.Message);
-            MessageBox.Show("Не удалось подключить Spotify:\n\n" + ex.Message, "VolKnob",
+            MessageBox.Show(L.T("Could not connect Spotify:\n\n", "Не удалось подключить Spotify:\n\n") + ex.Message, "VolKnob",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         UpdateTooltip();
