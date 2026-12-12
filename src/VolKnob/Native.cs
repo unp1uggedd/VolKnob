@@ -8,7 +8,7 @@ internal static class Native
     public const int WM_INPUT = 0x00FF;
     public const int WH_KEYBOARD_LL = 13;
     public const int WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
-    public const int VK_VOLUME_DOWN = 0xAE, VK_VOLUME_UP = 0xAF;
+    public const int VK_VOLUME_MUTE = 0xAD, VK_VOLUME_DOWN = 0xAE, VK_VOLUME_UP = 0xAF;
 
     public const uint RIDEV_INPUTSINK = 0x100;
     public const uint RID_INPUT = 0x10000003;
@@ -19,7 +19,25 @@ internal static class Native
     public const int HIDP_STATUS_SUCCESS = 0x00110000;
     public const int HidP_Input = 0;
     public const ushort UsagePageConsumer = 0x0C;
-    public const ushort UsageVolumeUp = 0xE9, UsageVolumeDown = 0xEA;
+    public const ushort UsageMute = 0xE2, UsageVolumeUp = 0xE9, UsageVolumeDown = 0xEA;
+
+    /// <summary>Knob actions: +1 = volume up, -1 = volume down, 0 = mute (knob press).</summary>
+    public const int ActionUp = 1, ActionDown = -1, ActionMute = 0;
+
+    public static int ActionFromVk(uint vk) => vk switch
+    {
+        VK_VOLUME_UP => ActionUp,
+        VK_VOLUME_DOWN => ActionDown,
+        VK_VOLUME_MUTE => ActionMute,
+        _ => int.MinValue,
+    };
+
+    public static ushort VkFromAction(int action) => (ushort)(action switch
+    {
+        ActionUp => VK_VOLUME_UP,
+        ActionDown => VK_VOLUME_DOWN,
+        _ => VK_VOLUME_MUTE,
+    });
 
     public const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 1, KEYEVENTF_KEYUP = 2;
 

@@ -34,7 +34,11 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (_settings.KnobKey != null) _seenDevices[_settings.KnobKey] = _settings.KnobName ?? _settings.KnobKey;
 
-        _spotify = new SpotifyClient(_settings) { Fallback = delta => MixerVolume.Nudge(delta) };
+        _spotify = new SpotifyClient(_settings)
+        {
+            Fallback = delta => MixerVolume.Nudge(delta),
+            MuteFallback = () => MixerVolume.ToggleMute(),
+        };
         _raw = new RawInputWindow();
         _raw.VolumeTurn += OnKnobTurn;
         _hook = new VolumeKeyHook { OnVolumeKeyDown = OnVolumeKey };
@@ -114,10 +118,18 @@ internal sealed class TrayApp : ApplicationContext
         if (i >= 0) _pendingKeys.RemoveAt(i);
         else { _knobCredits.Add((dir, now)); _timer.Start(); }
 
-        int delta = dir * _settings.StepPercent;
         bool useApi = _settings.Mode == Settings.ModeAuto && _spotify.CanUse;
         string route = useApi ? "api" : "mixer (" + RouteDescription() + ")";
         if (route != _lastRoute) { Log.Write("Knob route: " + route); _lastRoute = route; }
+
+        if (dir == Native.ActionMute)
+        {
+            if (useApi) _spotify.ToggleMute();
+            else MixerVolume.ToggleMute();
+            return;
+        }
+
+        int delta = dir * _settings.StepPercent;
         if (useApi) _spotify.Nudge(delta);
         else MixerVolume.Nudge(delta);
     }

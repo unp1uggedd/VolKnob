@@ -54,6 +54,51 @@ internal sealed class SpotifyClient
         _signal.Release();
     }
 
+    /// <summary>
+    /// Web API has no mute, so mute = volume 0 and the previous volume is remembered.
+    /// Pressing again restores it.
+    /// </summary>
+    public void ToggleMute()
+    {
+        lock (_lock) _muteRequests++;
+        _signal.Release();
+    }
+
+    /// <summary>Called (on a worker thread) when a mute toggle can't go through the API.</summary>
+    public Action? MuteFallback;
+
+    private int _muteRequests;
+    private int? _volumeBeforeMute;
+
+    private async Task HandleMuteAsync()
+    {
+        // Spotify returns the old volume for a second or two after a change, so trust our
+        // own recent value and our own "muted by VolKnob" state over a fresh GET.
+        int current = _volume is int cached && Environment.TickCount64 - _volumeAt <= VolumeCacheMs
+            ? cached
+            : await GetVolumeAsync().ConfigureAwait(false)
+              ?? throw new InvalidOperationException("no active device with volume control");
+        int target;
+        if (_volumeBeforeMute is int saved)
+        {
+            target = saved;               // we muted it: restore
+            _volumeBeforeMute = null;
+        }
+        else if (current > 0)
+        {
+            _volumeBeforeMute = current;  // mute
+            target = 0;
+        }
+        else
+        {
+            target = 30;                  // was already at 0 before VolKnob: pick something audible
+        }
+        await SetVolumeAsync(target).ConfigureAwait(false);
+        _volume = target;
+        _volumeAt = Environment.TickCount64;
+        Log.Write($"Spotify API: mute toggle {current}% -> {target}%");
+    }
+
     public void Disconnect()
     {
         _settings.RefreshToken = null;
@@ -68,8 +113,24 @@ internal sealed class SpotifyClient
         while (true)
         {
             await _signal.WaitAsync().ConfigureAwait(false);
-            int delta;
-            lock (_lock) { delta = _pendingDelta; _pendingDelta = 0; }
+            int delta, mutes;
+            lock (_lock)
+            {
+                delta = _pendingDelta; _pendingDelta = 0;
+                mutes = _muteRequests; _muteRequests = 0;
+            }
+
+            for (int m = 0; m < mutes % 2; m++) // two quick presses cancel out
+            {
+                try { await HandleMuteAsync().ConfigureAwait(false); }
+                catch (Exception ex)
+                {
+                    Log.Write("Spotify API mute: " + ex.Message);
+                    _volume = null;
+                    try { MuteFallback?.Invoke(); }
+                    catch (Exception fx) { Log.Write("Mute fallback error: " + fx.Message); }
+                }
+            }
             if (delta == 0) continue;
 
             try
@@ -88,6 +149,7 @@ internal sealed class SpotifyClient
 
                 int target = Math.Clamp(_volume.Value + delta, 0, 100);
                 if (target != _volume.Value) await SetVolumeAsync(target).ConfigureAwait(false);
+                if (target > 0) _volumeBeforeMute = null; // turning the knob up ends "muted" state
                 _volume = target;
                 _volumeAt = Environment.TickCount64;
                 await Task.Delay(MinRequestGapMs).ConfigureAwait(false);

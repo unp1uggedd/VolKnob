@@ -14,9 +14,9 @@ internal sealed class VolumeKeyHook : IDisposable
 
     private readonly Native.LowLevelKeyboardProc _proc; // keep the delegate alive
     private IntPtr _hook;
-    private bool _upBlocked, _downBlocked;
+    private readonly bool[] _blocked = new bool[3]; // down, mute, up
 
-    /// <summary>Called for each physical volume key press; return true to swallow it.</summary>
+    /// <summary>Called for each physical volume/mute key press with a Native.Action*; return true to swallow it.</summary>
     public Func<int, bool>? OnVolumeKeyDown;
 
     public VolumeKeyHook()
@@ -31,23 +31,23 @@ internal sealed class VolumeKeyHook : IDisposable
         if (nCode >= 0)
         {
             var key = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(lParam);
-            bool isUp = key.vkCode == Native.VK_VOLUME_UP;
-            bool isDown = key.vkCode == Native.VK_VOLUME_DOWN;
-            if ((isUp || isDown) && key.dwExtraInfo != Marker)
+            int action = Native.ActionFromVk(key.vkCode);
+            if (action != int.MinValue && key.dwExtraInfo != Marker)
             {
+                int slot = action + 1; // -1/0/1 -> 0/1/2
                 int msg = (int)wParam;
                 if (msg == Native.WM_KEYDOWN || msg == Native.WM_SYSKEYDOWN)
                 {
                     bool block = false;
-                    try { block = OnVolumeKeyDown?.Invoke(isUp ? 1 : -1) ?? false; }
+                    try { block = OnVolumeKeyDown?.Invoke(action) ?? false; }
                     catch (Exception ex) { Log.Write("Hook error: " + ex.Message); }
-                    if (isUp) _upBlocked = block; else _downBlocked = block;
+                    _blocked[slot] = block;
                     if (block) return 1;
                 }
                 else if (msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP)
                 {
-                    bool block = isUp ? _upBlocked : _downBlocked;
-                    if (isUp) _upBlocked = false; else _downBlocked = false;
+                    bool block = _blocked[slot];
+                    _blocked[slot] = false;
                     if (block) return 1;
                 }
             }
@@ -56,9 +56,9 @@ internal sealed class VolumeKeyHook : IDisposable
     }
 
     /// <summary>Re-sends a volume key press so Windows handles it normally (system volume + flyout).</summary>
-    public static void Inject(int dir)
+    public static void Inject(int action)
     {
-        ushort vk = (ushort)(dir > 0 ? Native.VK_VOLUME_UP : Native.VK_VOLUME_DOWN);
+        ushort vk = Native.VkFromAction(action);
         var inputs = new[]
         {
             MakeKey(vk, Native.KEYEVENTF_EXTENDEDKEY),

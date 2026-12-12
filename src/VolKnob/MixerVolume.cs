@@ -14,7 +14,31 @@ internal static class MixerVolume
     private const uint CLSCTX_ALL = 23;
 
     /// <returns>true if at least one Spotify audio session was found.</returns>
-    public static bool Nudge(int deltaPercent)
+    public static bool Nudge(int deltaPercent) => ForEachSpotifySession(volume =>
+    {
+        volume.GetMasterVolume(out float level);
+        float next = Math.Clamp(level + deltaPercent / 100f, 0f, 1f);
+        var context = Guid.Empty;
+        volume.SetMasterVolume(next, ref context);
+    });
+
+    /// <summary>Mutes or unmutes Spotify in the Windows mixer. All Spotify sessions follow the first one.</summary>
+    public static bool ToggleMute()
+    {
+        int? target = null;
+        return ForEachSpotifySession(volume =>
+        {
+            if (target == null)
+            {
+                volume.GetMute(out int muted);
+                target = muted != 0 ? 0 : 1;
+            }
+            var context = Guid.Empty;
+            volume.SetMute(target.Value, ref context);
+        });
+    }
+
+    private static bool ForEachSpotifySession(Action<ISimpleAudioVolume> apply)
     {
         bool found = false;
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
@@ -27,7 +51,7 @@ internal static class MixerVolume
                 for (uint i = 0; i < count; i++)
                 {
                     if (devices.Item(i, out var device) != 0) continue;
-                    try { found |= NudgeOnDevice(device, deltaPercent); }
+                    try { found |= ApplyOnDevice(device, apply); }
                     finally { Marshal.ReleaseComObject(device); }
                 }
             }
@@ -38,7 +62,7 @@ internal static class MixerVolume
         return found;
     }
 
-    private static bool NudgeOnDevice(IMMDevice device, int deltaPercent)
+    private static bool ApplyOnDevice(IMMDevice device, Action<ISimpleAudioVolume> apply)
     {
         var iid = typeof(IAudioSessionManager2).GUID;
         if (device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out object managerObj) != 0) return false;
@@ -57,11 +81,7 @@ internal static class MixerVolume
                     {
                         ((IAudioSessionControl2)session).GetProcessId(out uint pid);
                         if (!IsSpotify(pid)) continue;
-                        var volume = (ISimpleAudioVolume)session;
-                        volume.GetMasterVolume(out float level);
-                        float next = Math.Clamp(level + deltaPercent / 100f, 0f, 1f);
-                        var context = Guid.Empty;
-                        volume.SetMasterVolume(next, ref context);
+                        apply((ISimpleAudioVolume)session);
                         found = true;
                     }
                     finally { Marshal.ReleaseComObject(session); }
@@ -148,5 +168,7 @@ internal static class MixerVolume
     {
         [PreserveSig] int SetMasterVolume(float level, ref Guid context);
         [PreserveSig] int GetMasterVolume(out float level);
+        [PreserveSig] int SetMute(int mute, ref Guid context);
+        [PreserveSig] int GetMute(out int mute);
     }
 }

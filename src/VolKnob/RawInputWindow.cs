@@ -15,7 +15,7 @@ internal sealed record KnobDevice(string Key, string Name);
 /// </summary>
 internal sealed partial class RawInputWindow : NativeWindow, IDisposable
 {
-    public event Action<KnobDevice, int>? VolumeTurn; // +1 = up, -1 = down
+    public event Action<KnobDevice, int>? VolumeTurn; // Native.ActionUp / ActionDown / ActionMute
 
     private sealed class DeviceInfo
     {
@@ -69,10 +69,10 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
                 ushort flags = (ushort)Marshal.ReadInt16(body, 2);
                 ushort vkey = (ushort)Marshal.ReadInt16(body, 6);
                 if ((flags & Native.RI_KEY_BREAK) != 0) return;
-                int dir = vkey == Native.VK_VOLUME_UP ? 1 : vkey == Native.VK_VOLUME_DOWN ? -1 : 0;
-                if (dir == 0) return;
+                int action = Native.ActionFromVk(vkey);
+                if (action == int.MinValue) return;
                 var info = GetDevice(header.Device, needPreparsed: false);
-                if (info != null) VolumeTurn?.Invoke(info.Device, dir);
+                if (info != null) VolumeTurn?.Invoke(info.Device, action);
             }
             else if (header.Type == Native.RIM_TYPEHID)
             {
@@ -101,8 +101,9 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
         foreach (ushort usage in now)
         {
             if (info.Pressed.Contains(usage)) continue; // only react to a new press
-            if (usage == Native.UsageVolumeUp) VolumeTurn?.Invoke(info.Device, 1);
-            else if (usage == Native.UsageVolumeDown) VolumeTurn?.Invoke(info.Device, -1);
+            if (usage == Native.UsageVolumeUp) VolumeTurn?.Invoke(info.Device, Native.ActionUp);
+            else if (usage == Native.UsageVolumeDown) VolumeTurn?.Invoke(info.Device, Native.ActionDown);
+            else if (usage == Native.UsageMute) VolumeTurn?.Invoke(info.Device, Native.ActionMute);
         }
         info.Pressed = now;
     }
