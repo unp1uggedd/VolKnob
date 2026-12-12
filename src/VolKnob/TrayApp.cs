@@ -46,10 +46,29 @@ internal sealed class TrayApp : ApplicationContext
         UpdateTooltip();
         Log.Write("Started. Knob: " + (_settings.KnobName ?? "not learned yet"));
 
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            if (_connectHintShown && !_spotify.IsConnected) ConnectSpotify();
+            _connectHintShown = false;
+        };
+        _icon.DoubleClick += (_, _) => { if (!_spotify.IsConnected) ConnectSpotify(); };
+
         if (_settings.KnobKey == null)
             _icon.ShowBalloonTip(5000, "VolKnob запущен",
                 "Покрутите крутилку громкости на клавиатуре — я её запомню и буду менять громкость Spotify.",
                 ToolTipIcon.Info);
+        else if (!_spotify.IsConnected && _settings.Mode == Settings.ModeAuto)
+            ShowConnectHint("Сейчас крутилка меняет громкость Spotify в микшере Windows.");
+    }
+
+    private bool _connectHintShown;
+
+    private void ShowConnectHint(string prefix)
+    {
+        _connectHintShown = true;
+        _icon.ShowBalloonTip(8000, "Подключите Spotify",
+            prefix + " Нажмите сюда, чтобы крутилка двигала ползунок громкости внутри Spotify (нужен Premium).",
+            ToolTipIcon.Info);
     }
 
     // ---- input routing ----
@@ -82,7 +101,10 @@ internal sealed class TrayApp : ApplicationContext
             _settings.Save();
             Log.Write($"Knob learned: {device.Name} [{device.Key}]");
             UpdateTooltip();
-            _icon.ShowBalloonTip(3000, "VolKnob", $"Крутилка найдена: {device.Name}", ToolTipIcon.Info);
+            if (_spotify.IsConnected)
+                _icon.ShowBalloonTip(3000, "VolKnob", $"Крутилка найдена: {device.Name}", ToolTipIcon.Info);
+            else
+                ShowConnectHint($"Крутилка найдена: {device.Name}. Пока меняю громкость Spotify в микшере Windows.");
         }
         if (device.Key != _settings.KnobKey) return; // not the knob: its key gets re-sent by FlushPending
 
