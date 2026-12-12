@@ -77,7 +77,13 @@ internal sealed class SpotifyClient
                 if (_volume is null || Environment.TickCount64 - _volumeAt > VolumeCacheMs)
                 {
                     _volume = await GetVolumeAsync().ConfigureAwait(false);
-                    if (_volume is null) { RunFallback(delta); continue; } // nothing playing / no volume control
+                    if (_volume is null)
+                    {
+                        Log.Write("Spotify API: no active device with volume control, using mixer");
+                        RunFallback(delta);
+                        continue;
+                    }
+                    Log.Write($"Spotify API: current volume {_volume}%");
                 }
 
                 int target = Math.Clamp(_volume.Value + delta, 0, 100);
@@ -266,8 +272,13 @@ internal sealed class SpotifyClient
         using var me = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         string name = me.RootElement.TryGetProperty("display_name", out var dn) && dn.GetString() is { Length: > 0 } n
             ? n : me.RootElement.GetProperty("id").GetString() ?? "?";
-        bool premium = me.RootElement.TryGetProperty("product", out var p) && p.GetString() == "premium";
+        // Apps in Spotify's development mode may not receive the "product" field at all,
+        // so only a definite non-premium value counts. The API itself reports
+        // PREMIUM_REQUIRED if volume control is not allowed.
+        string? product = me.RootElement.TryGetProperty("product", out var p) ? p.GetString() : null;
+        bool premium = product is null || product == "premium";
         PremiumRequired = !premium;
+        Log.Write($"Spotify connected: {name}, product={product ?? "(not provided)"}");
         return (name, premium);
     }
 

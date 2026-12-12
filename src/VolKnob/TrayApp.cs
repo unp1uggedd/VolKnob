@@ -28,6 +28,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly List<(int Dir, long At)> _pendingKeys = new();  // hook saw a key, raw input not yet
     private readonly List<(int Dir, long At)> _knobCredits = new();  // knob raw input came before the hook
     private bool _paused;
+    private string _lastRoute = "";
 
     public TrayApp()
     {
@@ -114,7 +115,10 @@ internal sealed class TrayApp : ApplicationContext
         else { _knobCredits.Add((dir, now)); _timer.Start(); }
 
         int delta = dir * _settings.StepPercent;
-        if (_settings.Mode == Settings.ModeAuto && _spotify.CanUse) _spotify.Nudge(delta);
+        bool useApi = _settings.Mode == Settings.ModeAuto && _spotify.CanUse;
+        string route = useApi ? "api" : "mixer (" + RouteDescription() + ")";
+        if (route != _lastRoute) { Log.Write("Knob route: " + route); _lastRoute = route; }
+        if (useApi) _spotify.Nudge(delta);
         else MixerVolume.Nudge(delta);
     }
 
