@@ -22,7 +22,11 @@ internal sealed class SpotifyClient
     private const long VolumeCacheMs = 4000;
     private const int MinRequestGapMs = 120;
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    private const long CooldownMs = 60_000;            // after a network/API error
+    private const long CountryCooldownMs = 10 * 60_000; // after "unavailable in this country"
+
+    private HttpClient _http;
+    private long _unavailableUntil;
 
     private readonly Settings _settings;
     private readonly object _lock = new();
@@ -39,12 +43,51 @@ internal sealed class SpotifyClient
 
     public bool PremiumRequired { get; private set; }
     public bool IsConnected => !string.IsNullOrWhiteSpace(_settings.ClientId) && !string.IsNullOrEmpty(_settings.RefreshToken);
-    public bool CanUse => IsConnected && !PremiumRequired;
+    public bool CanUse => IsConnected && !PremiumRequired && !TemporarilyUnavailable;
+
+    /// <summary>True for a while after an API error, so knob turns go straight to the mixer.</summary>
+    public bool TemporarilyUnavailable => Environment.TickCount64 < Interlocked.Read(ref _unavailableUntil);
+
+    /// <summary>True if the last API error was Spotify's "unavailable in this country".</summary>
+    public bool CountryBlocked { get; private set; }
 
     public SpotifyClient(Settings settings)
     {
         _settings = settings;
+        _http = CreateHttp(settings.Proxy);
         _ = Task.Run(WorkerAsync);
+    }
+
+    /// <summary>
+    /// Proxy for Spotify API requests: empty = Windows system proxy (default),
+    /// otherwise e.g. "http://127.0.0.1:10809" or "socks5://127.0.0.1:10808".
+    /// </summary>
+    public static HttpClient CreateHttp(string? proxy)
+    {
+        HttpMessageHandler handler = string.IsNullOrWhiteSpace(proxy)
+            ? new SocketsHttpHandler()
+            : new SocketsHttpHandler { Proxy = new WebProxy(new Uri(proxy.Trim())), UseProxy = true };
+        return new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+    }
+
+    public void ApplyProxy()
+    {
+        _http = CreateHttp(_settings.Proxy);
+        ResetAvailability();
+    }
+
+    public void ResetAvailability()
+    {
+        Interlocked.Exchange(ref _unavailableUntil, 0);
+        CountryBlocked = false;
+        _volume = null;
+    }
+
+    private void MarkUnavailable(Exception ex)
+    {
+        bool country = ex is CountryBlockedException;
+        CountryBlocked = country;
+        Interlocked.Exchange(ref _unavailableUntil, Environment.TickCount64 + (country ? CountryCooldownMs : CooldownMs));
     }
 
     /// <summary>Queue a relative volume change. Fast knob spins are merged into fewer requests.</summary>
@@ -127,6 +170,7 @@ internal sealed class SpotifyClient
                 {
                     Log.Write("Spotify API mute: " + ex.Message);
                     _volume = null;
+                    MarkUnavailable(ex);
                     try { MuteFallback?.Invoke(); }
                     catch (Exception fx) { Log.Write("Mute fallback error: " + fx.Message); }
                 }
@@ -158,6 +202,7 @@ internal sealed class SpotifyClient
             {
                 Log.Write("Spotify API: " + ex.Message);
                 _volume = null;
+                MarkUnavailable(ex);
                 RunFallback(delta);
             }
         }
@@ -198,7 +243,7 @@ internal sealed class SpotifyClient
             using var request = new HttpRequestMessage(method, url);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (method == HttpMethod.Put) request.Content = new ByteArrayContent(Array.Empty<byte>());
-            var response = await Http.SendAsync(request).ConfigureAwait(false);
+            var response = await _http.SendAsync(request).ConfigureAwait(false);
             if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
             {
                 response.Dispose();
@@ -226,6 +271,9 @@ internal sealed class SpotifyClient
 
         if (response.StatusCode == HttpStatusCode.Forbidden && reason == "PREMIUM_REQUIRED")
             PremiumRequired = true;
+        if (response.StatusCode == HttpStatusCode.Forbidden &&
+            message.Contains("unavailable in this country", StringComparison.OrdinalIgnoreCase))
+            throw new CountryBlockedException(message);
         throw new InvalidOperationException($"HTTP {(int)response.StatusCode} {reason} {message}".Trim());
     }
 
@@ -250,7 +298,7 @@ internal sealed class SpotifyClient
 
     private async Task<JsonDocument> PostTokenAsync(Dictionary<string, string> form)
     {
-        using var response = await Http.PostAsync("https://accounts.spotify.com/api/token",
+        using var response = await _http.PostAsync("https://accounts.spotify.com/api/token",
             new FormUrlEncodedContent(form)).ConfigureAwait(false);
         string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
@@ -282,7 +330,7 @@ internal sealed class SpotifyClient
     }
 
     /// <summary>Opens the browser for Spotify login and waits for the redirect back to 127.0.0.1.</summary>
-    public async Task<(string Name, bool Premium)> ConnectAsync()
+    public async Task<(string Name, bool Premium, bool CountryBlocked)> ConnectAsync()
     {
         string clientId = _settings.ClientId?.Trim() ?? throw new InvalidOperationException(L.T("Client ID is not set", "Не указан Client ID"));
         string verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
@@ -327,10 +375,18 @@ internal sealed class SpotifyClient
         finally { listener.Stop(); }
 
         PremiumRequired = false;
-        _volume = null;
+        ResetAvailability();
 
         using var response = await SendAsync(HttpMethod.Get, "https://api.spotify.com/v1/me");
-        await EnsureOkAsync(response);
+        try { await EnsureOkAsync(response); }
+        catch (CountryBlockedException ex)
+        {
+            // Login worked (the token is saved) but the API refuses requests from this IP.
+            // Keep the connection: it starts working once requests go through a VPN or proxy.
+            Log.Write("Spotify connected, but API is blocked for this country: " + ex.Message);
+            MarkUnavailable(ex);
+            return ("", true, true);
+        }
         using var me = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         string name = me.RootElement.TryGetProperty("display_name", out var dn) && dn.GetString() is { Length: > 0 } n
             ? n : me.RootElement.GetProperty("id").GetString() ?? "?";
@@ -341,7 +397,7 @@ internal sealed class SpotifyClient
         bool premium = product is null || product == "premium";
         PremiumRequired = !premium;
         Log.Write($"Spotify connected: {name}, product={product ?? "(not provided)"}");
-        return (name, premium);
+        return (name, premium, false);
     }
 
     private static async Task<string> WaitForCodeAsync(TcpListener listener, string state, CancellationToken ct)
@@ -396,3 +452,6 @@ internal sealed class SpotifyClient
     private static string Base64Url(byte[] data) =>
         Convert.ToBase64String(data).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }
+
+/// <summary>Spotify refuses Web API requests from the caller's IP country.</summary>
+internal sealed class CountryBlockedException(string message) : Exception(message);

@@ -128,6 +128,13 @@ internal sealed class TrayApp : ApplicationContext
         string route = useApi ? "api" : "mixer (" + RouteDescription() + ")";
         if (route != _lastRoute) { Log.Write("Knob route: " + route); _lastRoute = route; }
 
+        if (_spotify.CountryBlocked && _spotify.TemporarilyUnavailable && !_countryHintShown)
+        {
+            _countryHintShown = true; // once per session
+            _icon.ShowBalloonTip(10000, L.T("Spotify API unavailable", "Spotify API недоступен"),
+                CountryBlockedText(), ToolTipIcon.Warning);
+        }
+
         if (dir == Native.ActionMute)
         {
             if (useApi) _spotify.ToggleMute();
@@ -205,6 +212,10 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Items.Add(_spotify.IsConnected
             ? Item(L.T("Disconnect Spotify", "Отключить Spotify"), false, () => { _spotify.Disconnect(); UpdateTooltip(); })
             : Item(L.T("Connect Spotify…", "Подключить Spotify…"), false, ConnectSpotify));
+        _menu.Items.Add(Item(string.IsNullOrEmpty(_settings.Proxy)
+                ? L.T("Proxy for Spotify API…", "Прокси для Spotify API…")
+                : L.T($"Proxy: {_settings.Proxy}…", $"Прокси: {_settings.Proxy}…"),
+            !string.IsNullOrEmpty(_settings.Proxy), EditProxy));
 
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(Item(L.T("Pause", "Пауза"), _paused, () => { _paused = !_paused; UpdateTooltip(); }));
@@ -226,8 +237,37 @@ internal sealed class TrayApp : ApplicationContext
         if (_settings.Mode == Settings.ModeMixer) return L.T("Windows mixer", "микшер Windows");
         if (!_spotify.IsConnected) return L.T("Windows mixer (Spotify not connected)", "микшер Windows (Spotify не подключён)");
         if (_spotify.PremiumRequired) return L.T("Windows mixer (Web API needs Premium)", "микшер Windows (для Web API нужен Premium)");
+        if (_spotify.TemporarilyUnavailable)
+            return _spotify.CountryBlocked
+                ? L.T("Windows mixer (Spotify API blocked in your country — use a VPN or proxy)",
+                    "микшер Windows (Spotify API недоступен в вашей стране — нужен VPN или прокси)")
+                : L.T("Windows mixer (Spotify API temporarily unavailable)",
+                    "микшер Windows (Spotify API временно недоступен)");
         return L.T("inside Spotify (Web API)", "внутри Spotify (Web API)");
     }
+
+    private void EditProxy()
+    {
+        using var form = new ProxyForm(_settings.Proxy);
+        if (form.ShowDialog() != DialogResult.OK) return;
+        _settings.Proxy = form.Proxy.Length == 0 ? null : form.Proxy;
+        _settings.Save();
+        _spotify.ApplyProxy();
+        _countryHintShown = false;
+        Log.Write("Proxy set: " + (_settings.Proxy ?? "(system)"));
+    }
+
+    private bool _countryHintShown;
+
+    private string CountryBlockedText() => L.T(
+        "Spotify's Web API is not available from your country, so the knob changes Spotify's volume " +
+        "in the Windows mixer instead. To move the slider inside Spotify, let VolKnob go through your VPN " +
+        "(enable it for all apps or add VolKnob.exe) or set your VPN client's local proxy in " +
+        "\"Proxy for Spotify API…\".",
+        "Spotify Web API недоступен из вашей страны, поэтому крутилка меняет громкость Spotify " +
+        "в микшере Windows. Чтобы двигался ползунок внутри Spotify, пустите VolKnob через VPN " +
+        "(включите VPN для всех программ или добавьте VolKnob.exe) или укажите локальный прокси " +
+        "VPN-клиента в пункте «Прокси для Spotify API…».");
 
     private void SetMode(string mode)
     {
@@ -255,8 +295,16 @@ internal sealed class TrayApp : ApplicationContext
 
         try
         {
-            var (name, premium) = await _spotify.ConnectAsync();
+            var (name, premium, countryBlocked) = await _spotify.ConnectAsync();
             if (premium && _settings.Mode != Settings.ModeAuto) SetMode(Settings.ModeAuto);
+            if (countryBlocked)
+            {
+                _countryHintShown = true;
+                MessageBox.Show(L.T("Spotify account connected, but:\n\n", "Аккаунт Spotify подключён, но:\n\n") +
+                    CountryBlockedText(), "VolKnob", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                UpdateTooltip();
+                return;
+            }
             _icon.ShowBalloonTip(4000, L.T("Spotify connected", "Spotify подключён"), premium
                 ? L.T($"Account {name}. The knob now moves Spotify's volume slider.",
                     $"Аккаунт {name}. Крутилка теперь двигает ползунок громкости в Spotify.")

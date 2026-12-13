@@ -70,6 +70,17 @@ The Spotify Web API needs a developer Client ID, so every user creates their own
 VolKnob uses OAuth with PKCE, so no client secret is needed. The refresh token is stored in
 `%APPDATA%\VolKnob\settings.json`, encrypted with Windows DPAPI for your user account.
 
+### "Spotify is unavailable in this country"
+
+Spotify's Web API refuses requests from IP addresses in countries where Spotify is not officially available,
+even if the Spotify app itself works for you through a VPN. VolKnob then keeps working through the
+**Windows mixer** and shows a hint. To make the in-app slider move:
+
+- turn on your VPN for all apps (or add `VolKnob.exe` to the VPN's app list / split tunneling), **or**
+- open **Proxy for Spotify API…** in the tray menu and enter your VPN client's local proxy,
+  e.g. `socks5://127.0.0.1:10808` or `http://127.0.0.1:10809` (v2rayN, Hiddify, Clash, NekoRay…).
+  Only VolKnob's requests to Spotify go through it.
+
 ## Notes and limitations
 
 - The knob is identified by the device that sends the volume keys. Windows cannot tell the knob apart from
@@ -102,6 +113,10 @@ Yes. VolKnob works in the background, including in fullscreen games.
 **Does it work with Spotify Free?**
 Yes, through the Windows volume mixer. Moving the slider inside the Spotify app requires Premium, because that is
 a Spotify Web API restriction.
+
+**I get "HTTP 403 Spotify is unavailable in this country".**
+See [the section above](#spotify-is-unavailable-in-this-country): use a VPN for VolKnob or set a proxy.
+Until then the knob still works through the Windows mixer.
 
 **Does it work with Discord, YouTube or other apps?**
 Not yet. It is built for Spotify.

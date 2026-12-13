@@ -21,6 +21,8 @@ internal sealed class Settings
     public string Mode { get; set; } = ModeAuto;
     public int StepPercent { get; set; } = 4;
     public string? ClientId { get; set; }
+    /// <summary>Proxy for Spotify API requests; null = Windows system proxy.</summary>
+    public string? Proxy { get; set; }
     public string? RefreshTokenProtected { get; set; }
 
     [JsonIgnore]
