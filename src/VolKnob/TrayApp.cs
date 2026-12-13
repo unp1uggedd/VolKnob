@@ -14,7 +14,7 @@ namespace VolKnob;
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
-    private const long MatchWindowMs = 150;
+    private const long MatchWindowMs = 400;
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     private readonly Settings _settings = Settings.Load();
@@ -41,12 +41,12 @@ internal sealed class TrayApp : ApplicationContext
 
         _spotify = new SpotifyClient(_settings)
         {
-            Fallback = delta => MixerVolume.Nudge(delta),
-            MuteFallback = () => MixerVolume.ToggleMute(),
+            Fallback = delta => MixerVolume.NudgeAsync(delta),
+            MuteFallback = () => MixerVolume.ToggleMuteAsync(),
         };
         _raw = new RawInputWindow();
         _raw.VolumeTurn += OnKnobTurn;
-        _hook = new VolumeKeyHook { OnVolumeKeyDown = OnVolumeKey };
+        _hook = new VolumeKeyHook { VolumeKeyDown = OnVolumeKey };
         _timer.Tick += (_, _) => FlushPending();
 
         _menu.Opening += (_, e) => { BuildMenu(); e.Cancel = false; };
@@ -103,20 +103,18 @@ internal sealed class TrayApp : ApplicationContext
 
     // ---- input routing ----
 
-    private bool OnVolumeKey(int dir)
+    private void OnVolumeKey(int dir)
     {
-        if (_paused) return false;
         long now = Environment.TickCount64;
         _knobCredits.RemoveAll(c => now - c.At > MatchWindowMs);
         int i = _knobCredits.FindIndex(c => c.Dir == dir);
         if (i >= 0)
         {
             _knobCredits.RemoveAt(i); // already handled as a knob turn
-            return true;
+            return;
         }
         _pendingKeys.Add((dir, now));
         _timer.Start();
-        return true;
     }
 
     private void OnKnobTurn(KnobDevice device, int dir)
@@ -159,13 +157,23 @@ internal sealed class TrayApp : ApplicationContext
         if (dir == Native.ActionMute)
         {
             if (useApi) _spotify.ToggleMute();
-            else MixerVolume.ToggleMute();
+            else MixerVolume.ToggleMuteAsync();
             return;
         }
 
         int delta = dir * _settings.StepPercent;
         if (useApi) _spotify.Nudge(delta);
-        else MixerVolume.Nudge(delta);
+        else MixerVolume.NudgeAsync(delta);
+    }
+
+    private long _lastPassLog, _lastCreditLog;
+
+    private static void LogThrottled(ref long last, string message)
+    {
+        long now = Environment.TickCount64;
+        if (now - last < 5000) return;
+        last = now;
+        Log.Write(message);
     }
 
     private void FlushPending()
@@ -178,10 +186,12 @@ internal sealed class TrayApp : ApplicationContext
                 int dir = _pendingKeys[i].Dir;
                 _pendingKeys.RemoveAt(i);
                 VolumeKeyHook.Inject(dir); // not from the knob: let Windows handle it as usual
+                LogThrottled(ref _lastPassLog, $"Volume key {dir} passed to Windows (no knob input within {MatchWindowMs} ms)");
             }
             else i++;
         }
-        _knobCredits.RemoveAll(c => now - c.At > MatchWindowMs);
+        if (_knobCredits.RemoveAll(c => now - c.At > MatchWindowMs) > 0)
+            LogThrottled(ref _lastCreditLog, "Knob input without a matching volume key event");
         if (_pendingKeys.Count == 0 && _knobCredits.Count == 0) _timer.Stop();
     }
 
@@ -239,7 +249,7 @@ internal sealed class TrayApp : ApplicationContext
             !string.IsNullOrEmpty(_settings.Proxy), EditProxy));
 
         _menu.Items.Add(new ToolStripSeparator());
-        _menu.Items.Add(Item(L.T("Pause", "Пауза"), _paused, () => { _paused = !_paused; UpdateTooltip(); }));
+        _menu.Items.Add(Item(L.T("Pause", "Пауза"), _paused, () => { _paused = !_paused; _hook.Enabled = !_paused; UpdateTooltip(); }));
         _menu.Items.Add(Item(L.T("Start with Windows", "Запускать вместе с Windows"), IsAutostart(), ToggleAutostart));
         _menu.Items.Add(Item(L.T("Update automatically", "Обновляться автоматически"), _settings.AutoUpdate, () =>
         {

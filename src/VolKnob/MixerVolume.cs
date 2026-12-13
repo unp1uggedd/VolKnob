@@ -10,6 +10,25 @@ namespace VolKnob;
 /// </summary>
 internal static class MixerVolume
 {
+    // Enumerating audio sessions can take tens of ms with many apps playing, so it runs
+    // on its own thread, in order, and never blocks the UI / input thread.
+    private static readonly System.Collections.Concurrent.BlockingCollection<Action> Queue = new();
+
+    static MixerVolume()
+    {
+        new Thread(() =>
+        {
+            foreach (var work in Queue.GetConsumingEnumerable())
+            {
+                try { work(); }
+                catch (Exception ex) { Log.Write("Mixer error: " + ex.Message); }
+            }
+        }) { IsBackground = true, Name = "VolKnob mixer" }.Start();
+    }
+
+    public static void NudgeAsync(int deltaPercent) => Queue.Add(() => Nudge(deltaPercent));
+    public static void ToggleMuteAsync() => Queue.Add(() => ToggleMute());
+
     private const uint DEVICE_STATE_ACTIVE = 1;
     private const uint CLSCTX_ALL = 23;
 

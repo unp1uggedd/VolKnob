@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>VolKnob</AssemblyName>
     <RootNamespace>VolKnob</RootNamespace>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <Product>VolKnob</Product>
     <Description>Keyboard volume knob controls Spotify volume only</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
