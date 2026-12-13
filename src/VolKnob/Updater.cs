@@ -24,8 +24,10 @@ internal static class Updater
         Assembly.GetExecutingAssembly().GetName().Version is { } v ? new Version(v.Major, v.Minor, Math.Max(0, v.Build)) : new Version(0, 0, 0);
 
     /// <summary>Only a single-file release build can replace itself (a dev build has VolKnob.dll next to it).</summary>
+#pragma warning disable IL3000 // empty Location is exactly how we detect a single-file build
     public static bool CanSelfUpdate =>
         string.IsNullOrEmpty(typeof(Updater).Assembly.Location) && Environment.ProcessPath is not null;
+#pragma warning restore IL3000
 
     private static HttpClient CreateHttp()
     {
