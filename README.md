@@ -3,26 +3,35 @@
 **VolKnob** is a tiny Windows tray app that makes the **volume knob (rotary encoder) on your keyboard control only Spotify**.
 Turn the knob to change Spotify's volume and press it to mute or unmute Spotify. Your system volume and other apps (games, Discord, browser) stay where they are.
 
+Spotify is the default, but in a small dark settings window you can point the knob at **any apps in the Windows volume mixer** (Discord, a browser, a game) or at the master volume, even **several at once**.
+
 [![build](https://github.com/unp1uggedd/VolKnob/actions/workflows/build.yml/badge.svg)](https://github.com/unp1uggedd/VolKnob/actions/workflows/build.yml)
 [![release](https://img.shields.io/github/v/release/unp1uggedd/VolKnob)](https://github.com/unp1uggedd/VolKnob/releases/latest)
 ![platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-blue)
 ![license](https://img.shields.io/github/license/unp1uggedd/VolKnob)
 
-**[⬇ Download VolKnob.exe](https://github.com/unp1uggedd/VolKnob/releases/latest)** (about 200 KB)
+**[⬇ Download VolKnob.exe](https://github.com/unp1uggedd/VolKnob/releases/latest)** (about 500 KB)
 
 ## Features
 
-- **Knob → Spotify only.** Rotating the knob changes Spotify's volume, not the master volume.
-- **Press to mute.** Pressing the knob mutes or unmutes Spotify only.
+- **Pick what the knob controls.** The VolKnob window lists Spotify, the Windows master volume and every app
+  that is in the Windows volume mixer right now, with live volume levels. Tick one or more: each knob click
+  moves all ticked apps by the same step, and a press mutes or unmutes them together.
+  Untick everything and the knob works exactly as your keyboard intends.
+  If you have several keyboards with knobs, each one can control different apps.
+- **Desktop shortcut.** On first start VolKnob puts a shortcut on the desktop that opens this window
+  (also: left-click the tray icon). You can turn it off in the tray menu.
+- **The master volume stays put.** On some Windows builds Windows handles the knob itself, so no app can
+  intercept it. VolKnob then puts the master volume straight back (the Windows volume pop-up may flash briefly).
 - **Moves the slider inside Spotify.** With Spotify Premium it uses the official Spotify Web API, so the
   volume slider in the Spotify app itself moves.
 - **Works without Premium too.** It falls back to Spotify's slider in the Windows volume mixer, which
   needs no account or internet.
 - **Detects your keyboard automatically.** It works out which device the knob is on and leaves volume
   keys from other devices (headset buttons, a second keyboard, media keys) working as usual.
-- **Lightweight.** About 0% CPU when idle, around 11 MB of private memory, and no polling. It only wakes up when you
+- **Lightweight.** About 0% CPU when idle and no polling while the window is closed. It only wakes up when you
   touch the knob.
-- Tray menu with knob device selection, volume step (1–10%), pause, and start with Windows.
+- Dark, animated window and tray menu: volume step (1–10%), pause, start with Windows, desktop shortcut.
 - **Automatic updates.** VolKnob checks GitHub Releases at startup and every 6 hours, downloads the new
   `VolKnob.exe`, verifies its SHA-256 and restarts itself. You can turn this off or check manually in the tray menu.
 - English and Russian interface, picked automatically from your Windows display language
@@ -53,8 +62,9 @@ for example offline, without Premium, or when nothing is playing.
 1. Install the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) if you don't have it.
    Windows will offer to download it on first launch.
 2. Download `VolKnob.exe` from [Releases](https://github.com/unp1uggedd/VolKnob/releases/latest) and run it.
-3. Turn the knob. You will get a "Knob found" notification.
-4. Optional: enable **Start with Windows** in the tray menu.
+3. Turn the knob. VolKnob finds it and it starts controlling Spotify.
+4. To control another app instead, open VolKnob (desktop shortcut or tray icon) and click that app in the list.
+5. Optional: enable **Start with Windows** in the window or the tray menu.
 
 > If your knob switches between modes (e.g. backlight / volume), put it in volume mode first.
 > On the AULA F75, hold the knob pressed for about 5 seconds.
@@ -86,12 +96,16 @@ even if the Spotify app itself works for you through a VPN. VolKnob then keeps w
 ## Notes and limitations
 
 - The knob is identified by the device that sends the volume keys. Windows cannot tell the knob apart from
-  dedicated volume keys on the same keyboard, so those also control Spotify.
+  dedicated volume keys on the same keyboard, so those also control the chosen app.
+- An app only appears in the list while it has an audio session in the Windows mixer (usually after it
+  has played a sound). A chosen app stays in the list when it is closed and works again when it plays.
 - In Web API mode there is a small delay (about 0.1–0.3 s) because requests go through Spotify's servers.
   Fast spins are merged into fewer requests.
 - The Web API has no mute command. Muting sets the volume to 0 and the next press restores the previous level.
-- While VolKnob runs, the knob no longer changes the system volume. Use the speaker icon in the taskbar or **Pause**
-  in the tray menu.
+- While VolKnob runs and something is ticked, the knob no longer changes the system volume. Tick
+  "Windows volume", untick everything, or use **Pause** in the tray menu.
+- The knob's backlight / volume mode is switched on the keyboard itself (on the AULA F75: hold the knob
+  for about 5 seconds). VolKnob can't switch it.
 - Some strict anti-cheat systems may complain about any app that uses a keyboard hook. If a game refuses to start,
   exit VolKnob for that session.
 - Logs: `%APPDATA%\VolKnob\log.txt`.

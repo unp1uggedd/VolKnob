@@ -21,7 +21,6 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
     {
         public required KnobDevice Device;
         public IntPtr Preparsed;
-        public HashSet<ushort> Pressed = new();
     }
 
     private readonly Dictionary<IntPtr, DeviceInfo> _devices = new();
@@ -95,18 +94,19 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
             _usageBuffer, ref length, info.Preparsed, report, (uint)reportSize);
         if (status != Native.HIDP_STATUS_SUCCESS) return; // e.g. a report with another report ID
 
-        var now = new HashSet<ushort>();
-        for (int i = 0; i < length; i++) now.Add(_usageBuffer[i]);
-
-        // Any report that carries a volume/mute usage counts as knob activity, held or not:
-        // some keyboards repeat the same usage without a release between fast clicks.
-        foreach (ushort usage in now)
+        // One report with a volume/mute usage = one knob click (the release report has none).
+        // Some keyboards repeat the usage without a release between fast clicks: each counts.
+        for (int i = 0; i < length; i++)
         {
-            if (usage == Native.UsageVolumeUp) { VolumeTurn?.Invoke(info.Device, Native.ActionUp); break; }
-            if (usage == Native.UsageVolumeDown) { VolumeTurn?.Invoke(info.Device, Native.ActionDown); break; }
-            if (usage == Native.UsageMute) { VolumeTurn?.Invoke(info.Device, Native.ActionMute); break; }
+            ushort usage = _usageBuffer[i];
+            int action = usage == Native.UsageVolumeUp ? Native.ActionUp
+                : usage == Native.UsageVolumeDown ? Native.ActionDown
+                : usage == Native.UsageMute ? Native.ActionMute
+                : int.MinValue;
+            if (action == int.MinValue) continue;
+            VolumeTurn?.Invoke(info.Device, action);
+            break;
         }
-        info.Pressed = now;
     }
 
     private DeviceInfo? GetDevice(IntPtr handle, bool needPreparsed)

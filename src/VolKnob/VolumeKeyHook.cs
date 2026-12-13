@@ -16,7 +16,6 @@ internal sealed class VolumeKeyHook : IDisposable
 {
     private static readonly UIntPtr Marker = (UIntPtr)0x564B4E42; // "VKNB"
     private const uint WM_QUIT = 0x0012;
-    private const uint WM_REINSTALL = 0x8001; // WM_APP + 1, handled on the hook thread
 
     private readonly Native.LowLevelKeyboardProc _proc; // keep the delegate alive
     private readonly SynchronizationContext _ui;
@@ -24,6 +23,10 @@ internal sealed class VolumeKeyHook : IDisposable
     private uint _threadId;
     private IntPtr _hook;
     private readonly bool[] _blocked = new bool[3]; // down, mute, up
+
+    private static int _seen;
+    /// <summary>Volume key events this process's hooks have seen (diagnostics).</summary>
+    public static int Seen => Volatile.Read(ref _seen);
 
     /// <summary>When false, all keys pass through untouched (Pause).</summary>
     public volatile bool Enabled = true;
@@ -46,13 +49,6 @@ internal sealed class VolumeKeyHook : IDisposable
             if (error != null) return;
             while (GetMessage(out var msg, IntPtr.Zero, 0, 0) > 0)
             {
-                if (msg.hwnd == IntPtr.Zero && msg.message == WM_REINSTALL)
-                {
-                    Native.UnhookWindowsHookEx(_hook);
-                    _hook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, _proc, Native.GetModuleHandle(null), 0);
-                    Array.Clear(_blocked);
-                    continue;
-                }
                 TranslateMessage(ref msg);
                 DispatchMessage(ref msg);
             }
@@ -74,6 +70,7 @@ internal sealed class VolumeKeyHook : IDisposable
         {
             var key = Marshal.PtrToStructure<Native.KBDLLHOOKSTRUCT>(lParam);
             int action = Native.ActionFromVk(key.vkCode);
+            if (action != int.MinValue) Interlocked.Increment(ref _seen);
             if (action != int.MinValue && key.dwExtraInfo != Marker)
             {
                 int slot = action + 1; // -1/0/1 -> 0/1/2
@@ -93,15 +90,6 @@ internal sealed class VolumeKeyHook : IDisposable
             }
         }
         return Native.CallNextHookEx(_hook, nCode, wParam, lParam);
-    }
-
-    /// <summary>
-    /// Installs the hook again. Windows silently removes a low-level hook that timed out
-    /// (easy to hit while the PC is still loading after boot), and never tells the app.
-    /// </summary>
-    public void Reinstall()
-    {
-        if (_threadId != 0) PostThreadMessage(_threadId, WM_REINSTALL, IntPtr.Zero, IntPtr.Zero);
     }
 
     /// <summary>Re-sends a key press so Windows handles it normally (system volume + flyout).</summary>

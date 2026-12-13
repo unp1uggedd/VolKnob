@@ -8,11 +8,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>VolKnob</AssemblyName>
     <RootNamespace>VolKnob</RootNamespace>
-    <Version>0.5.3</Version>
+    <Version>0.6.0</Version>
     <Product>VolKnob</Product>
-    <Description>Keyboard volume knob controls Spotify volume only</Description>
+    <Description>Point your keyboard volume knob at Spotify or any app in the Windows volume mixer</Description>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="app.ico" LogicalName="VolKnob.app.ico" />
+  </ItemGroup>
 
 </Project>
