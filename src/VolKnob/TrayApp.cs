@@ -30,7 +30,12 @@ internal sealed class TrayApp : ApplicationContext
     private bool _paused;
     private string _lastRoute = "";
 
-    public TrayApp()
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 30_000 }; // first check after 30 s
+    private const int UpdateIntervalMs = 6 * 60 * 60 * 1000;                                 // then every 6 hours
+    private bool _updating;
+    private bool _updateHintShown;
+
+    public TrayApp(string? updatedTo = null)
     {
         if (_settings.KnobKey != null) _seenDevices[_settings.KnobKey] = _settings.KnobName ?? _settings.KnobKey;
 
@@ -54,12 +59,28 @@ internal sealed class TrayApp : ApplicationContext
 
         _icon.BalloonTipClicked += (_, _) =>
         {
-            if (_connectHintShown && !_spotify.IsConnected) ConnectSpotify();
+            if (_updateHintShown) OpenReleasesPage();
+            else if (_connectHintShown && !_spotify.IsConnected) ConnectSpotify();
             _connectHintShown = false;
+            _updateHintShown = false;
         };
         _icon.DoubleClick += (_, _) => { if (!_spotify.IsConnected) ConnectSpotify(); };
 
-        if (_settings.KnobKey == null)
+        Updater.CleanupOld();
+        _updateTimer.Tick += async (_, _) =>
+        {
+            _updateTimer.Interval = UpdateIntervalMs;
+            if (_settings.AutoUpdate) await CheckForUpdatesAsync(manual: false);
+        };
+        _updateTimer.Start();
+
+        if (updatedTo != null)
+        {
+            Log.Write("Updated to v" + updatedTo);
+            _icon.ShowBalloonTip(5000, "VolKnob",
+                L.T($"Updated to version {updatedTo}.", $"Обновлено до версии {updatedTo}."), ToolTipIcon.Info);
+        }
+        else if (_settings.KnobKey == null)
             _icon.ShowBalloonTip(5000, L.T("VolKnob is running", "VolKnob запущен"),
                 L.T("Turn the volume knob on your keyboard — I'll remember it and use it for Spotify's volume.",
                     "Покрутите крутилку громкости на клавиатуре — я её запомню и буду менять громкость Spotify."),
@@ -220,6 +241,13 @@ internal sealed class TrayApp : ApplicationContext
         _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add(Item(L.T("Pause", "Пауза"), _paused, () => { _paused = !_paused; UpdateTooltip(); }));
         _menu.Items.Add(Item(L.T("Start with Windows", "Запускать вместе с Windows"), IsAutostart(), ToggleAutostart));
+        _menu.Items.Add(Item(L.T("Update automatically", "Обновляться автоматически"), _settings.AutoUpdate, () =>
+        {
+            _settings.AutoUpdate = !_settings.AutoUpdate;
+            _settings.Save();
+        }));
+        _menu.Items.Add(Item(L.T($"Check for updates (v{Updater.CurrentVersion})", $"Проверить обновления (v{Updater.CurrentVersion})"),
+            false, async () => await CheckForUpdatesAsync(manual: true)));
         _menu.Items.Add(Item(L.T("Open settings folder", "Открыть папку настроек"), false,
             () => Process.Start(new ProcessStartInfo(Settings.Folder) { UseShellExecute = true })));
         _menu.Items.Add(Item(L.T("Exit", "Выход"), false, ExitApp));
@@ -334,8 +362,57 @@ internal sealed class TrayApp : ApplicationContext
         else key.SetValue("VolKnob", $"\"{Environment.ProcessPath}\"");
     }
 
+    private async Task CheckForUpdatesAsync(bool manual)
+    {
+        if (_updating) return;
+        _updating = true;
+        try
+        {
+            var release = await Updater.CheckAsync();
+            if (release == null)
+            {
+                if (manual)
+                    _icon.ShowBalloonTip(3000, "VolKnob",
+                        L.T($"You have the latest version ({Updater.CurrentVersion}).",
+                            $"У вас последняя версия ({Updater.CurrentVersion})."), ToolTipIcon.Info);
+                return;
+            }
+
+            Log.Write($"Update available: {release.Tag}");
+            if (!Updater.CanSelfUpdate)
+            {
+                _updateHintShown = true;
+                _icon.ShowBalloonTip(8000, L.T("Update available", "Доступно обновление"),
+                    L.T($"VolKnob {release.Tag} is available. Click to open the download page.",
+                        $"Вышел VolKnob {release.Tag}. Нажмите, чтобы открыть страницу загрузки."), ToolTipIcon.Info);
+                return;
+            }
+
+            string exe = await Updater.InstallAsync(release);
+            Log.Write($"Installed {release.Tag}, restarting");
+            Updater.Restart(exe, release.Version);
+            ExitApp();
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Update failed: " + ex.Message);
+            if (manual)
+            {
+                _updateHintShown = true;
+                _icon.ShowBalloonTip(8000, L.T("Update failed", "Не удалось обновиться"),
+                    L.T("Click to open the download page. Details are in the log.",
+                        "Нажмите, чтобы открыть страницу загрузки. Подробности — в журнале."), ToolTipIcon.Warning);
+            }
+        }
+        finally { _updating = false; }
+    }
+
+    private static void OpenReleasesPage() =>
+        Process.Start(new ProcessStartInfo(Updater.ReleasesUrl) { UseShellExecute = true });
+
     private void ExitApp()
     {
+        _updateTimer.Dispose();
         _hook.Dispose();
         _raw.Dispose();
         _timer.Dispose();

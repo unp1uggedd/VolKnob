@@ -23,6 +23,8 @@ Turn the knob to change Spotify's volume and press it to mute or unmute Spotify.
 - **Lightweight.** About 0% CPU when idle, around 11 MB of private memory, and no polling. It only wakes up when you
   touch the knob.
 - Tray menu with knob device selection, volume step (1–10%), pause, and start with Windows.
+- **Automatic updates.** VolKnob checks GitHub Releases at startup and every 6 hours, downloads the new
+  `VolKnob.exe`, verifies its SHA-256 and restarts itself. You can turn this off or check manually in the tray menu.
 - English and Russian interface, picked automatically from your Windows display language
   (override with the environment variable `VOLKNOB_LANG=en` or `ru`).
 
