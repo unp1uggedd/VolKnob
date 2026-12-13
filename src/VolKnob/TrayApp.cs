@@ -14,7 +14,8 @@ namespace VolKnob;
 /// </summary>
 internal sealed class TrayApp : ApplicationContext
 {
-    private const long MatchWindowMs = 400;
+    private const long MatchWindowMs = 400; // wait this long for knob raw input after a key
+    private const long KnobRecentMs = 600;  // a key within this long after knob raw input is the knob's
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     private readonly Settings _settings = Settings.Load();
@@ -25,8 +26,8 @@ internal sealed class TrayApp : ApplicationContext
     private readonly SpotifyClient _spotify;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 15 };
     private readonly Dictionary<string, string> _seenDevices = new();
-    private readonly List<(int Dir, long At)> _pendingKeys = new();  // hook saw a key, raw input not yet
-    private readonly List<(int Dir, long At)> _knobCredits = new();  // knob raw input came before the hook
+    private readonly List<(int Dir, long At)> _pendingKeys = new();  // hook saw a key, knob raw input not yet
+    private long _lastKnobAt = long.MinValue / 2;
     private bool _paused;
     private string _lastRoute = "";
 
@@ -45,7 +46,7 @@ internal sealed class TrayApp : ApplicationContext
             MuteFallback = () => MixerVolume.ToggleMuteAsync(),
         };
         _raw = new RawInputWindow();
-        _raw.VolumeTurn += OnKnobTurn;
+        _raw.VolumeTurn += OnKnobActivity;
         _hook = new VolumeKeyHook { VolumeKeyDown = OnVolumeKey };
         _timer.Tick += (_, _) => FlushPending();
 
@@ -102,22 +103,27 @@ internal sealed class TrayApp : ApplicationContext
     }
 
     // ---- input routing ----
+    //
+    // Every swallowed volume key (from the hook) is counted exactly once. It belongs to the knob
+    // if the knob device produced Raw Input shortly before or shortly after it; otherwise it is
+    // re-sent to Windows unchanged. Raw Input only says "the knob is active right now": some
+    // keyboards don't send a release between fast clicks, so its events can't be paired 1:1.
 
     private void OnVolumeKey(int dir)
     {
         long now = Environment.TickCount64;
-        _knobCredits.RemoveAll(c => now - c.At > MatchWindowMs);
-        int i = _knobCredits.FindIndex(c => c.Dir == dir);
-        if (i >= 0)
+        _stats.Keys++;
+        if (now - _lastKnobAt <= KnobRecentMs)
         {
-            _knobCredits.RemoveAt(i); // already handled as a knob turn
+            _stats.Routed++;
+            RouteToSpotify(dir);
             return;
         }
         _pendingKeys.Add((dir, now));
         _timer.Start();
     }
 
-    private void OnKnobTurn(KnobDevice device, int dir)
+    private void OnKnobActivity(KnobDevice device, int dir)
     {
         _seenDevices[device.Key] = device.Name;
         if (_paused) return;
@@ -136,13 +142,21 @@ internal sealed class TrayApp : ApplicationContext
                 ShowConnectHint(L.T($"Knob found: {device.Name}. For now I change Spotify's volume in the Windows mixer.",
                     $"Крутилка найдена: {device.Name}. Пока меняю громкость Spotify в микшере Windows."));
         }
-        if (device.Key != _settings.KnobKey) return; // not the knob: its key gets re-sent by FlushPending
+        if (device.Key != _settings.KnobKey) { _stats.OtherRaw++; return; } // its keys get re-sent by FlushPending
 
-        long now = Environment.TickCount64;
-        int i = _pendingKeys.FindIndex(p => p.Dir == dir);
-        if (i >= 0) _pendingKeys.RemoveAt(i);
-        else { _knobCredits.Add((dir, now)); _timer.Start(); }
+        _stats.KnobRaw++;
+        _lastKnobAt = Environment.TickCount64;
+        foreach (var (pendingDir, _) in _pendingKeys) // keys that arrived just before the knob's raw input
+        {
+            _stats.Routed++;
+            RouteToSpotify(pendingDir);
+        }
+        _pendingKeys.Clear();
+        LogStatsIfDue();
+    }
 
+    private void RouteToSpotify(int dir)
+    {
         bool useApi = _settings.Mode == Settings.ModeAuto && _spotify.CanUse;
         string route = useApi ? "api" : "mixer (" + RouteDescription() + ")";
         if (route != _lastRoute) { Log.Write("Knob route: " + route); _lastRoute = route; }
@@ -166,16 +180,6 @@ internal sealed class TrayApp : ApplicationContext
         else MixerVolume.NudgeAsync(delta);
     }
 
-    private long _lastPassLog, _lastCreditLog;
-
-    private static void LogThrottled(ref long last, string message)
-    {
-        long now = Environment.TickCount64;
-        if (now - last < 5000) return;
-        last = now;
-        Log.Write(message);
-    }
-
     private void FlushPending()
     {
         long now = Environment.TickCount64;
@@ -185,14 +189,29 @@ internal sealed class TrayApp : ApplicationContext
             {
                 int dir = _pendingKeys[i].Dir;
                 _pendingKeys.RemoveAt(i);
+                _stats.Passed++;
                 VolumeKeyHook.Inject(dir); // not from the knob: let Windows handle it as usual
-                LogThrottled(ref _lastPassLog, $"Volume key {dir} passed to Windows (no knob input within {MatchWindowMs} ms)");
             }
             else i++;
         }
-        if (_knobCredits.RemoveAll(c => now - c.At > MatchWindowMs) > 0)
-            LogThrottled(ref _lastCreditLog, "Knob input without a matching volume key event");
-        if (_pendingKeys.Count == 0 && _knobCredits.Count == 0) _timer.Stop();
+        if (_pendingKeys.Count == 0) _timer.Stop();
+        LogStatsIfDue();
+    }
+
+    private struct InputStats { public int Keys, KnobRaw, OtherRaw, Routed, Passed; }
+    private InputStats _stats;
+    private long _lastStatsLog;
+
+    /// <summary>At most every 10 s: what came in and where it went (for diagnosing other keyboards).</summary>
+    private void LogStatsIfDue()
+    {
+        long now = Environment.TickCount64;
+        if (now - _lastStatsLog < 10_000 || (_stats.Keys == 0 && _stats.KnobRaw == 0)) return;
+        if (_pendingKeys.Count > 0) return; // wait until pending keys are decided
+        _lastStatsLog = now;
+        Log.Write($"Input: keys={_stats.Keys} knobRaw={_stats.KnobRaw} otherRaw={_stats.OtherRaw} " +
+                  $"toSpotify={_stats.Routed} toWindows={_stats.Passed}");
+        _stats = default;
     }
 
     // ---- tray menu ----

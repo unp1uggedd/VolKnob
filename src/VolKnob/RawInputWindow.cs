@@ -98,12 +98,13 @@ internal sealed partial class RawInputWindow : NativeWindow, IDisposable
         var now = new HashSet<ushort>();
         for (int i = 0; i < length; i++) now.Add(_usageBuffer[i]);
 
+        // Any report that carries a volume/mute usage counts as knob activity, held or not:
+        // some keyboards repeat the same usage without a release between fast clicks.
         foreach (ushort usage in now)
         {
-            if (info.Pressed.Contains(usage)) continue; // only react to a new press
-            if (usage == Native.UsageVolumeUp) VolumeTurn?.Invoke(info.Device, Native.ActionUp);
-            else if (usage == Native.UsageVolumeDown) VolumeTurn?.Invoke(info.Device, Native.ActionDown);
-            else if (usage == Native.UsageMute) VolumeTurn?.Invoke(info.Device, Native.ActionMute);
+            if (usage == Native.UsageVolumeUp) { VolumeTurn?.Invoke(info.Device, Native.ActionUp); break; }
+            if (usage == Native.UsageVolumeDown) { VolumeTurn?.Invoke(info.Device, Native.ActionDown); break; }
+            if (usage == Native.UsageMute) { VolumeTurn?.Invoke(info.Device, Native.ActionMute); break; }
         }
         info.Pressed = now;
     }

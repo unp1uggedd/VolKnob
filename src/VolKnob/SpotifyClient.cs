@@ -24,6 +24,7 @@ internal sealed class SpotifyClient
 
     private const long CooldownMs = 60_000;            // after a network/API error
     private const long CountryCooldownMs = 10 * 60_000; // after "unavailable in this country"
+    private const long NoDeviceCooldownMs = 15_000;     // API sees no active player
 
     private HttpClient _http;
     private long _unavailableUntil;
@@ -81,6 +82,13 @@ internal sealed class SpotifyClient
         Interlocked.Exchange(ref _unavailableUntil, 0);
         CountryBlocked = false;
         _volume = null;
+    }
+
+    /// <summary>No active Spotify device visible to the API: retry the API after a short pause.</summary>
+    private void MarkNoDevice()
+    {
+        CountryBlocked = false;
+        Interlocked.Exchange(ref _unavailableUntil, Environment.TickCount64 + NoDeviceCooldownMs);
     }
 
     private void MarkUnavailable(Exception ex)
@@ -184,7 +192,8 @@ internal sealed class SpotifyClient
                     _volume = await GetVolumeAsync().ConfigureAwait(false);
                     if (_volume is null)
                     {
-                        Log.Write("Spotify API: no active device with volume control, using mixer");
+                        Log.Write("Spotify API: no active device with volume control, using mixer for 15 s");
+                        MarkNoDevice();
                         RunFallback(delta);
                         continue;
                     }
