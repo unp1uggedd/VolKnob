@@ -113,6 +113,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         long now = Environment.TickCount64;
         _stats.Keys++;
+        _knobRawWithoutKeys = 0;
         if (now - _lastKnobAt <= KnobRecentMs)
         {
             _stats.Routed++;
@@ -146,6 +147,7 @@ internal sealed class TrayApp : ApplicationContext
 
         _stats.KnobRaw++;
         _lastKnobAt = Environment.TickCount64;
+        CheckHookAlive();
         foreach (var (pendingDir, _) in _pendingKeys) // keys that arrived just before the knob's raw input
         {
             _stats.Routed++;
@@ -196,6 +198,22 @@ internal sealed class TrayApp : ApplicationContext
         }
         if (_pendingKeys.Count == 0) _timer.Stop();
         LogStatsIfDue();
+    }
+
+    // The knob sends Raw Input AND volume keys. Knob activity with no keys reaching the hook
+    // means Windows dropped the hook (it does that silently after a timeout): install it again.
+    private int _knobRawWithoutKeys;
+    private long _lastReinstall = long.MinValue / 2;
+
+    private void CheckHookAlive()
+    {
+        if (++_knobRawWithoutKeys < 4) return;
+        long now = Environment.TickCount64;
+        if (now - _lastReinstall < 3000) return;
+        _lastReinstall = now;
+        _knobRawWithoutKeys = 0;
+        Log.Write("Knob is active but no volume keys reach the hook: reinstalling the keyboard hook");
+        _hook.Reinstall();
     }
 
     private struct InputStats { public int Keys, KnobRaw, OtherRaw, Routed, Passed; }
